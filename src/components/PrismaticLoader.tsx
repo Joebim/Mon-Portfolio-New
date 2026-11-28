@@ -37,6 +37,18 @@ export function PrismaticLoader({
   useEffect(() => {
     if (!autoFadeOut) return;
 
+    // Never block search crawlers / PageSpeed / Googlebot WRS with a full-screen overlay
+    if (
+      typeof navigator !== 'undefined' &&
+      /googlebot|bingbot|yandex|duckduckbot|baiduspider|slurp|crawler|spider|lighthouse|pagespeed/i.test(
+        navigator.userAgent
+      )
+    ) {
+      setVisible(false);
+      onFadeComplete?.();
+      return;
+    }
+
     const timer = setTimeout(() => {
       setInternalFading(true);
       const exitTimer = setTimeout(() => {

@@ -1,6 +1,7 @@
 import { getAllBlogArticles, getBlogArticleBySlug } from '../../../lib/controllers/blogController';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSlug from 'rehype-slug';
@@ -96,24 +97,32 @@ function tagColor(tag: string): string {
 
 export default async function BlogArticlePage({ params }: Props) {
   let article = null;
+  let relatedArticles: Awaited<ReturnType<typeof getAllBlogArticles>>['articles'] = [];
   try {
     const { slug } = await params;
-    article = await getBlogArticleBySlug(slug);
+    const [found, allRes] = await Promise.all([
+      getBlogArticleBySlug(slug),
+      getAllBlogArticles().catch(() => ({ articles: [] })),
+    ]);
+    article = found;
+    if (found && Array.isArray(allRes.articles)) {
+      const currentTags = new Set((found.tagList || []).map((t) => t.toLowerCase()));
+      relatedArticles = allRes.articles
+        .filter((a) => !a.isDraft && a.slug !== found.slug)
+        .map((a) => ({
+          article: a,
+          score: (a.tagList || []).filter((t) => currentTags.has(t.toLowerCase())).length,
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map((entry) => entry.article);
+    }
   } catch (err) {
     console.error('[BlogArticlePage] Error finding article:', err);
   }
 
   if (!article) {
-    return (
-      <main className="min-h-screen bg-[#0B0B0B] text-paper flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-[#888] font-mono text-xs mb-6">ARTICLE NOT FOUND</p>
-          <Link href="/blog" className="text-ember-soft font-mono text-[8px] tracking-[0.1em] hover:underline">
-            ← ALL ARTICLES
-          </Link>
-        </div>
-      </main>
-    );
+    notFound();
   }
 
   const coverUrl = article.coverImage || article.socialImage || 'https://images.unsplash.com/photo-1737071371043-761e02b1ef95?q=80&w=1200';
@@ -287,6 +296,42 @@ export default async function BlogArticlePage({ params }: Props) {
           </div>
         </div>
       </section>
+
+      {/* Related Articles for internal linking & reader discovery */}
+      {relatedArticles.length > 0 && (
+        <section className="w-full max-w-[calc(760px+clamp(24px,6.4vw,105px)*2)] mx-auto px-[clamp(24px,6.4vw,105px)] max-sm:px-6 pb-16">
+          <div className="mb-5 flex items-center justify-between">
+            <ProjectLabel>RELATED ARTICLES</ProjectLabel>
+            <Link
+              href="/blog"
+              className="font-mono text-[8px] tracking-[0.1em] text-[#888] hover:text-ember-soft transition-colors"
+            >
+              VIEW ALL →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {relatedArticles.map((rel) => (
+              <Link
+                key={rel.slug}
+                href={`/blog/${rel.slug}`}
+                className="group p-4 rounded-xl border border-white/10 bg-[#111110] hover:border-ember/40 transition-colors flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <span className="font-mono text-[7px] tracking-[0.08em] text-[#777]">
+                    {formatDate(rel.publishedAt)} · {rel.readingTimeMinutes || 5} MIN
+                  </span>
+                  <h3 className="mt-1.5 text-sm font-medium text-paper group-hover:text-ember-soft transition-colors line-clamp-2">
+                    {rel.title}
+                  </h3>
+                </div>
+                <span className="font-mono text-[8px] tracking-[0.08em] text-ember-soft">
+                  READ ARTICLE →
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Newsletter Subscription */}
       <NewsletterSection compact />
