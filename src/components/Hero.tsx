@@ -84,7 +84,7 @@ export function Hero({ portfolio = defaultPortfolio }: { portfolio?: PortfolioCo
   const articleDesc =
     latestArticle.description ||
     'A practical look at architecture, learning curves, and deciding between component freedom and structured enterprise scale.';
-  const articleUrl = latestArticle.url || 'https://dev.to/joebim';
+  const articleUrl = latestArticle.slug ? `/blog/${latestArticle.slug}` : latestArticle.url || '/blog';
   const articleDate = latestArticle.date || latestArticle.publishedAt || 'LATEST';
   const articleTime = latestArticle.readingTime || '3 MIN READ';
   const articlePlatform = latestArticle.platform || 'DEV.TO';
@@ -150,8 +150,8 @@ export function Hero({ portfolio = defaultPortfolio }: { portfolio?: PortfolioCo
         <Reveal delay={240}>
           <a
             href={articleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            target={articleUrl.startsWith('/') ? undefined : '_blank'}
+            rel={articleUrl.startsWith('/') ? undefined : 'noopener noreferrer'}
             data-cursor="READ"
             className="group block w-full text-left rounded-xl border border-[rgba(238,234,229,0.12)] bg-[#121110]/85 backdrop-blur-md p-4 transition-all duration-300 hover:border-[#f36d45]/60 hover:bg-[#161413] hover:shadow-[0_16px_36px_rgba(0,0,0,0.7),0_0_30px_rgba(243,109,69,0.12)] hover:-translate-y-0.5"
             aria-label={`Read article: ${articleTitle}`}

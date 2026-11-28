@@ -81,10 +81,7 @@ export default async function HomePage() {
           date: new Date(latestPublishedBlog.publishedAt || Date.now())
             .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
             .toUpperCase(),
-          url:
-            latestPublishedBlog.devtoUrl ||
-            latestPublishedBlog.url ||
-            `/blog/${latestPublishedBlog.slug}`,
+          url: `/blog/${latestPublishedBlog.slug}`,
           coverImage: latestPublishedBlog.coverImage,
         },
       };

@@ -43,7 +43,7 @@ export async function syncLatestArticleToHero(article: BlogArticle): Promise<voi
       publishedAt: article.publishedAt,
       date: formattedDate,
       tags: article.tagList || [],
-      url: article.devtoUrl || article.url || `${siteUrl}/blog/${article.slug}`,
+      url: `${siteUrl}/blog/${article.slug}`,
       coverImage: article.coverImage,
     };
 
@@ -56,6 +56,8 @@ export async function syncLatestArticleToHero(article: BlogArticle): Promise<voi
     try {
       revalidatePath('/');
       revalidatePath('/blog');
+      revalidatePath(`/blog/${article.slug}`);
+      revalidatePath('/sitemap.xml');
     } catch {
       // ignore if outside Next.js request context
     }

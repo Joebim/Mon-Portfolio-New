@@ -2642,6 +2642,103 @@ export default function AdminDashboardPage() {
                   </Field>
                 </div>
 
+                {/* Sitemap & Google Search SERP Preview */}
+                {(() => {
+                  const previewSiteUrl = (
+                    process.env.NEXT_PUBLIC_SITE_URL || 'https://www.josephakinwole.dev'
+                  ).replace(/\/$/, '');
+                  const previewSlug =
+                    activeBlogEdit.slug ||
+                    activeBlogEdit.title
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-')
+                      .replace(/^-|-$/g, '') ||
+                    'article-slug';
+                  const fullBlogUrl = `${previewSiteUrl}/blog/${previewSlug}`;
+                  const seoTitle = `${activeBlogEdit.title || 'Untitled Article'} | Joseph Akinwole`;
+                  const seoDesc =
+                    activeBlogEdit.description ||
+                    'Add a concise meta description (up to 160 chars) to control how this post appears in Google Search results.';
+                  const titleLen = (activeBlogEdit.title || '').length;
+                  const descLen = (activeBlogEdit.description || '').length;
+
+                  return (
+                    <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-zinc-200 font-bold">
+                          Google Search &amp; Sitemap Preview
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-mono text-[8px] font-bold border ${
+                              activeBlogEdit.isDraft
+                                ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                            }`}
+                          >
+                            {activeBlogEdit.isDraft
+                              ? '○ EXCLUDED (DRAFT)'
+                              : '● IN /sitemap.xml'}
+                          </span>
+                          <a
+                            href={fullBlogUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-[9px] text-[#f36d45] hover:underline"
+                          >
+                            Open Post ↗
+                          </a>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-[#111214] border border-white/[0.06] flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="w-5 h-5 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-[9px] font-bold text-white shrink-0">
+                              J
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-[11px] text-zinc-200 leading-tight truncate">
+                                Joseph Akinwole
+                              </div>
+                              <div className="text-[10px] text-zinc-400 truncate">
+                                {previewSiteUrl} › blog › {previewSlug}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-[15px] font-medium text-[#8ab4f8] leading-snug pt-0.5 line-clamp-1">
+                            {seoTitle}
+                          </div>
+                          <p className="text-xs text-[#bdc1c6] leading-relaxed line-clamp-2">
+                            {seoDesc}
+                          </p>
+                        </div>
+                        {activeBlogEdit.coverImage && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={activeBlogEdit.coverImage}
+                            alt=""
+                            className="w-20 h-20 rounded-lg object-cover border border-white/10 shrink-0 bg-black"
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 font-mono text-[9px] text-zinc-400">
+                        <span>
+                          Canonical:{' '}
+                          <code className="text-zinc-200">{fullBlogUrl}</code>
+                        </span>
+                        <span className={titleLen > 60 ? 'text-amber-300' : 'text-zinc-400'}>
+                          Title: {titleLen}/60
+                        </span>
+                        <span className={descLen > 160 ? 'text-amber-300' : 'text-zinc-400'}>
+                          Description: {descLen}/160
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Rich text editor for edit (Sticky Toolbar) */}
                 <div>
                   <label className={labelCls}>Article Content (Formatting toolbar stays sticky on scroll)</label>
