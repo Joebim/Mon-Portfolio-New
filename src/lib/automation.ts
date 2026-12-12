@@ -749,9 +749,18 @@ export async function generateFreeCoverImage(
   promptUsed: string;
 }> {
   const resolvedBlogTitle = (options.blogTitle || topicOrPrompt).trim();
+  const isLinkedIn = options.platform === 'LinkedIn';
+  const width = isLinkedIn ? 1024 : 1200;
+  const height = isLinkedIn ? 1024 : 630;
+  const framingPrompt = isLinkedIn
+    ? 'Square 1:1 image for the LinkedIn feed. Keep the focal subject within the central square with room around the edges. '
+    : '';
   const resolvedTopic = (options.topic || topicOrPrompt).trim();
   const upperBlogTitle = resolvedBlogTitle.toUpperCase();
-  const masterTemplate = options.imageMasterPrompt || DEFAULT_MASTER_PROMPTS.imageMasterPrompt;
+  const configuredTemplate = options.imageMasterPrompt || DEFAULT_MASTER_PROMPTS.imageMasterPrompt;
+  const masterTemplate = isLinkedIn
+    ? configuredTemplate.replace(/\b\d+\s*:\s*\d+\s*(?:widescreen\s+)?aspect ratio\b|\b(?:widescreen|landscape)\b/gi, 'square 1:1 framing')
+    : configuredTemplate;
 
   const hasAnyPlaceholder = /\{\{(TOPIC|TITLE|DESCRIPTION|TAGS|ARTICLE_CONTENT|PLATFORM)\}\}/.test(
     masterTemplate
@@ -768,10 +777,11 @@ export async function generateFreeCoverImage(
   const basePrompt = hasAnyPlaceholder ? replaced : `${replaced} Subject: ${resolvedTopic}`;
   const titleContextAddition = ` TAILOR THIS COVER IMAGE SPECIFICALLY TO THE CONTEXT AND CORE ENGINEERING SUBJECT OF THE BLOG TITLE: "${upperBlogTitle}". KEEP THE VISUAL METAPHOR AND TECHNICAL ARCHITECTURE DIRECTLY FOCUSED ON "${upperBlogTitle}".`;
 
-  const finalPrompt = `${basePrompt.trim()}${titleContextAddition}`;
-  const compactPrompt = `${titleContextAddition.trim()}\n\n${basePrompt.trim().slice(0, 1100)}`.slice(0, 1500);
+  const finalPrompt = `${framingPrompt}${basePrompt.trim()}${titleContextAddition}`;
+  const compactPrompt = `${framingPrompt}${titleContextAddition.trim()}\n\n${basePrompt.trim().slice(0, 1100)}`.slice(0, 1500);
 
   const shouldUpload = options.uploadToCloud !== false && isCloudinaryConfigured();
+  const uploadDimensions = isLinkedIn ? { squareSize: width } : {};
   const imgStart = Date.now();
 
   const cfAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
@@ -813,11 +823,14 @@ export async function generateFreeCoverImage(
           ];
 
     for (const cfImgModel of cfImageModels) {
+      // FLUX.1 Schnell has no dimension inputs. Its output is resized on upload.
+      const isFlux = cfImgModel.includes('flux-1-schnell');
+      if (isLinkedIn && isFlux && !shouldUpload) continue;
+
       try {
-        const bodyPayload =
-          cfImgModel.includes('flux-1-schnell')
-            ? { prompt: compactPrompt, steps: 4 }
-            : { prompt: compactPrompt, width: 1200, height: 630 };
+        const bodyPayload = isFlux
+          ? { prompt: compactPrompt, steps: 4 }
+          : { prompt: compactPrompt, width, height };
 
         const cfRes = await fetch(
           `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/ai/run/${cfImgModel}`,
@@ -865,6 +878,7 @@ export async function generateFreeCoverImage(
 
         if (shouldUpload) {
           const uploaded = await uploadToCloudinary(buffer, {
+            ...uploadDimensions,
             folder: 'portfolio/blogs',
             tags: ['portfolio', 'ai-generated', 'blog-cover', 'cloudflare-ai'],
             context: { alt: resolvedBlogTitle, caption: `AI Cover (${cfImgModel})` },
@@ -913,7 +927,7 @@ export async function generateFreeCoverImage(
   const modelParam = options.model === 'pollinations-turbo' ? 'turbo' : 'flux';
   const seed = Math.floor(Math.random() * 1000000);
   const encodedPrompt = encodeURIComponent(compactPrompt.slice(0, 900));
-  const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1200&height=630&model=${modelParam}&nologo=true&seed=${seed}`;
+  const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=${width}&height=${height}&model=${modelParam}&nologo=true&seed=${seed}`;
 
   if (shouldUpload) {
     try {
@@ -924,6 +938,7 @@ export async function generateFreeCoverImage(
         const arrayBuf = await imgRes.arrayBuffer();
         const buffer = Buffer.from(arrayBuf);
         const uploaded = await uploadToCloudinary(buffer, {
+          ...uploadDimensions,
           folder: 'portfolio/blogs',
           tags: ['portfolio', 'ai-generated', 'blog-cover'],
           context: { alt: topicOrPrompt, caption: 'AI Generated Cover' },
@@ -1240,6 +1255,39 @@ function findMatchingBlogForTopic(topicTitle: string, articles: BlogArticle[]): 
   return bestArticle;
 }
 
+async function findRelatedPublishedBlog(
+  topic: { title: string; description: string; tagList?: string[] },
+  articles: BlogArticle[],
+  textModel: AutomationConfig['textModel']
+): Promise<BlogArticle | undefined> {
+  const published = articles.filter((article) => !article.isDraft);
+  const directMatch = findMatchingBlogForTopic(topic.title, published);
+  if (directMatch || published.length === 0) return directMatch;
+
+  // Let the model recognise related concepts with different terminology.
+  // The returned index can only select an existing published article.
+  const candidates = published.slice(0, 60);
+  const catalogue = candidates.map((article, index) => ({
+    id: index + 1,
+    title: article.title,
+    tags: article.tagList,
+    summary: article.description.slice(0, 200),
+  }));
+  try {
+    const result = await generateTextWithFreeAI(
+      'Select one published article for further reading. Prefer a direct match, then a genuinely useful article in the same technical niche. Shared broad categories like software engineering are insufficient. Return only its numeric ID, or 0 if none is suitable.',
+      JSON.stringify({ topic, articles: catalogue }),
+      textModel,
+      false
+    );
+    const answer = result.text.trim();
+    return /^\d+$/.test(answer) ? candidates[Number(answer) - 1] : undefined;
+  } catch (error) {
+    console.warn('[LinkedIn automation] Could not select a related blog article:', error);
+    return undefined;
+  }
+}
+
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -1260,20 +1308,27 @@ export async function generateSocialPostsForArticle(
     slug: string;
     bodyMarkdown?: string;
     tagList?: string[];
-    url?: string;
   },
   config?: AutomationConfig,
   options?: {
     /** Manually attached authentic Cloudinary image URL (never AI-generated) */
     linkedinImageUrl?: string;
-    /** Only true when this LinkedIn post actually complements a matching blog article */
-    hasMatchingBlog?: boolean;
+    publishedBlog?: BlogArticle;
+    blogArticles?: BlogArticle[];
   }
 ): Promise<SocialPostRecord> {
   const activeConfig = config || (await getAutomationConfig());
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.josephakinwole.dev').replace(/\/$/, '');
-  const hasMatchingBlog = options?.hasMatchingBlog ?? Boolean(article.url);
-  const articleUrl = hasMatchingBlog ? article.url || `${siteUrl}/blog/${article.slug}` : '';
+  const relatedBlog = options?.publishedBlog && !options.publishedBlog.isDraft
+    ? options.publishedBlog
+    : await findRelatedPublishedBlog(
+        { title: article.title, description: article.description, tagList: article.tagList },
+        options?.blogArticles ?? (await getAllBlogArticles()).articles,
+        activeConfig.textModel
+      );
+  const articleUrl = relatedBlog
+    ? `${siteUrl}/blog/${encodeURIComponent(relatedBlog.slug)}`
+    : '';
 
   // Look up if a manual Cloudinary image was attached to this topic in `linkedinTopicImages` or passed explicitly
   const attachedImageUrl =
@@ -1281,20 +1336,12 @@ export async function generateSocialPostsForArticle(
     activeConfig.linkedinTopicImages?.[article.title]?.trim() ||
     undefined;
 
-  const articleContext = hasMatchingBlog
-    ? `TOPIC / ARTICLE TITLE: ${article.title}
+  const articleContext = `LINKEDIN TOPIC: ${article.title}
 SUMMARY: ${article.description}
 TAGS: ${(article.tagList || []).join(', ')}
-ARTICLE LINK: ${articleUrl}
 KEY CONTENT EXCERPT:
-${(article.bodyMarkdown || article.description).slice(0, 2200)}`
-    : `LINKEDIN TOPIC: ${article.title}
-FOCUS: ${article.description}
-TAGS: ${(article.tagList || []).join(', ')}`;
-
-  const userPrompt = hasMatchingBlog
-    ? `Create an official, authoritative LinkedIn post on this topic that naturally complements and shares this matching article:\n\n${articleContext}\n\nInclude the article link: ${articleUrl}\n\nCRITICAL OUTPUT RULE: Output ONLY the final LinkedIn post body (plus hashtags). Do NOT include any introductory sentence or preamble such as "Here's a LinkedIn post..." or "Sure...".`
-    : `Create an official, authoritative standalone LinkedIn thought-leadership post on this topic:\n\n${articleContext}\n\nCRITICAL RULES:\n1. Output ONLY the final LinkedIn post body (plus hashtags). Do NOT include any introductory sentence or preamble such as "Here's a LinkedIn post..." or "Sure...".\n2. Do NOT mention, reference, or link to any blog article or external URL.`;
+${(article.bodyMarkdown || article.description).slice(0, 2200)}`;
+  const userPrompt = `Create an official, authoritative LinkedIn post on this topic:\n\n${articleContext}\n\nOutput only the post body and hashtags. Omit preambles, URLs and further-reading suggestions. The publishing workflow adds a verified blog recommendation when available.`;
 
   // LinkedIn Post (Official, Executive, Structured)
   const linkedinRes = await generateTextWithFreeAI(
@@ -1304,7 +1351,10 @@ TAGS: ${(article.tagList || []).join(', ')}`;
     false
   );
 
-  const cleanLinkedinText = sanitizeLinkedInPostText(linkedinRes.text);
+  const postBody = sanitizeLinkedInPostText(linkedinRes.text);
+  const cleanLinkedinText = relatedBlog
+    ? `${postBody}\n\nIf you’d like to explore this further, read “${relatedBlog.title}”.\n${articleUrl}`
+    : postBody;
   const safetyCheck = scanForReputationRisks([cleanLinkedinText]);
 
   // Manual image attached to the topic always overrides auto-generation.
@@ -1324,7 +1374,7 @@ TAGS: ${(article.tagList || []).join(', ')}`;
         model: activeConfig.imageModel,
         uploadToCloud: true,
       });
-      finalLinkedinImageUrl = imgRes.devtoCompatibleUrl || imgRes.imageUrl;
+      finalLinkedinImageUrl = imgRes.imageUrl;
       await logAutomationStep({
         level: 'success',
         pipeline: 'linkedin',
@@ -2491,30 +2541,24 @@ export async function runAutomatedLinkedInPipeline(options: {
     let targetArticle = options.slug
       ? publishedArticles.find((a) => a.slug === options.slug)
       : undefined;
-    let hasMatchingBlog = Boolean(targetArticle);
+    const publishedBlog = targetArticle;
 
     if (!targetArticle) {
       const topicTitle =
         queuedLinkedinTopic ||
         config.nicheKeywords[Math.floor(Math.random() * Math.max(1, config.nicheKeywords.length))] ||
         'Frontend Architecture & Engineering Leadership';
-      const matchedBlog = findMatchingBlogForTopic(topicTitle, publishedArticles);
-      hasMatchingBlog = Boolean(matchedBlog);
-
       targetArticle = {
         id: `linkedin-${Date.now()}`,
-        slug: matchedBlog?.slug || 'engineering-insights',
+        slug: 'engineering-insights',
         title: topicTitle,
         description: `Architectural insights and production engineering lessons on: ${topicTitle}.`,
-        bodyMarkdown: matchedBlog
-          ? `LinkedIn Weekly Topic Focus: ${topicTitle}\n\nComplementary Blog Context (${matchedBlog.title}):\n${(matchedBlog.bodyMarkdown || matchedBlog.description).slice(0, 1500)}`
-          : `Standalone LinkedIn post on: ${topicTitle}.`,
-        tagList: matchedBlog?.tagList || ['engineering', 'architecture', 'software'],
+        bodyMarkdown: `LinkedIn post on: ${topicTitle}.`,
+        tagList: ['engineering', 'architecture', 'software'],
         publishedAt: new Date().toISOString(),
         readingTimeMinutes: 5,
         isDraft: false,
         publishedTo: ['portfolio'],
-        url: matchedBlog ? matchedBlog.devtoUrl || matchedBlog.url : '',
       };
     }
 
@@ -2534,11 +2578,9 @@ export async function runAutomatedLinkedInPipeline(options: {
       level: 'info',
       pipeline: 'linkedin',
       step: 'STEP_1_LINKEDIN_TOPIC_SELECTED',
-      message: `Selected LinkedIn topic: "${targetArticle.title}" (matchedBlog=${hasMatchingBlog ? targetArticle.url || targetArticle.slug : 'NONE — standalone niche post'}, attachedImage=${attachedTopicImage ? 'YES (Cloudinary)' : 'NONE — text-only post'}, ${remainingLinkedinQueue.length} remaining in week's LinkedIn queue)`,
+      message: `Selected LinkedIn topic: "${targetArticle.title}" (${remainingLinkedinQueue.length} remaining in week's LinkedIn queue)`,
       meta: {
         topic: targetArticle.title,
-        hasMatchingBlog,
-        matchedBlogUrl: hasMatchingBlog ? targetArticle.url : null,
         attachedImageUrl: attachedTopicImage || null,
         remainingLinkedinQueueCount: remainingLinkedinQueue.length,
         remainingLinkedinQueue,
@@ -2547,7 +2589,8 @@ export async function runAutomatedLinkedInPipeline(options: {
 
     const socialPost = await generateSocialPostsForArticle(targetArticle, config, {
       linkedinImageUrl: attachedTopicImage,
-      hasMatchingBlog,
+      publishedBlog,
+      blogArticles: publishedArticles,
     });
     const nowIso = new Date().toISOString();
 

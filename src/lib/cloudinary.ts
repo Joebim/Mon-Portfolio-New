@@ -21,6 +21,7 @@ if (process.env.CLOUDINARY_URL) {
 export { cloudinary };
 
 export interface UploadOptions {
+  squareSize?: number;
   folder?: string;
   tags?: string[];
   publicId?: string;
@@ -143,6 +144,14 @@ export async function uploadToCloudinary(
     };
     if (options.publicId) uploadParams.public_id = options.publicId;
     if (contextObj) uploadParams.context = contextObj;
+    if (options.squareSize) {
+      uploadParams.transformation = {
+        crop: 'fill',
+        gravity: 'center',
+        width: options.squareSize,
+        height: options.squareSize,
+      };
+    }
 
     if (Buffer.isBuffer(file)) {
       const uploadStream = cloudinary.uploader.upload_stream(

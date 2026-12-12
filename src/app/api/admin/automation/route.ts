@@ -161,7 +161,8 @@ export async function POST(request: Request) {
 
     if (action === 'generate-social') {
       const slug = body.slug as string;
-      let article = slug ? await getBlogArticleBySlug(slug) : null;
+      const existingArticle = slug ? await getBlogArticleBySlug(slug) : null;
+      let article = existingArticle;
       if (!article && body.title) {
         article = {
           id: body.slug || 'draft',
@@ -179,7 +180,9 @@ export async function POST(request: Request) {
       if (!article) {
         return NextResponse.json({ error: 'Article not found' }, { status: 404 });
       }
-      const socialPost = await generateSocialPostsForArticle(article);
+      const socialPost = await generateSocialPostsForArticle(article, undefined, {
+        publishedBlog: existingArticle && !existingArticle.isDraft ? existingArticle : undefined,
+      });
       return NextResponse.json({ success: true, socialPost });
     }
 

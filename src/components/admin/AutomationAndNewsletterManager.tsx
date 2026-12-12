@@ -1539,7 +1539,7 @@ export function AutomationAndNewsletterManager({
                           Auto-Generate Image for LinkedIn Posts
                         </span>
                         <span className="block font-mono text-[8px] text-[#777] mt-0.5">
-                          Generates &amp; attaches a free AI image when no manual image is attached (manual attachment overrides this).
+                          Generates a square 1024 × 1024 image when no manual image is attached.
                         </span>
                       </div>
                       <button
